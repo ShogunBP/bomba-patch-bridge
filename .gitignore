@@ -9,3 +9,5 @@ node_modules/
 *.dump
 artifacts/
 logs/
+__pycache__/
+*.pyc

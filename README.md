@@ -38,4 +38,11 @@ Fixture keys: `1:<id>`, `2:<round>:<id>` (oitavas, quartas, semis), `3:1` (final
 
 See [Windows investigation protocol](docs/windows-investigation.md).
 
+Validated read-only PoCs and investigation reports:
+- [Round 1 report (R01/R02/R02B)](docs/reports/relatorio_primeira_rodada_r01_r02.md)
+- [Round 2 report (R02C/R03/R04)](docs/reports/relatorio_segunda_rodada_r02c_r03_r04.md)
+- [PINE probe](scripts/investigacao_pine_probe.py)
+- [Live scoreboard PoC (PINE)](scripts/poc_placar_pine.py)
+- [Controller & SDL3/XInput diagnostic](scripts/diagnostico_controles_r04.py)
+
 Later milestones: stable game-state detection, verified live and final scores, controlled writeback to the bracket, controller PIN identification, selected-player overlay and replay behavior. No ROM, BIOS, personal data, raw memory dumps or binary game files should be committed.
