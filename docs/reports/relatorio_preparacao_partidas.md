@@ -66,3 +66,55 @@ Todos os testes foram executados via `executeExperimentalPrepare` (`src/experime
 2. **Retorno a partir da tela de escalação:** Pressionar `Cruz` (`Z`) na tela de escalação não retorna ao `Menu de Configuração`. Para cancelar ou preparar uma nova partida após chegar à escalação, recomenda-se reiniciar a VM limpa do PCSX2.
 3. **Atribuição multiplayer P1/P2 via Parsec:** Continua dependente de teste com 2 clientes Parsec conectados simultaneamente (próxima etapa com `scripts/diagnostico_controles_r04.py`).
 4. **Duração confirmada após sair do `Menu de Configuração`:** O valor de substituições é verificado pós-confirmação em `0x005715C3`; a duração é validada em tempo real em `0x008AEF56` imediatamente antes de confirmar `Para opções de formação`.
+
+---
+
+## 5. Revisão de segurança, desambiguação e testes automatizados (pós-5844888)
+
+### 5.1 Eliminação da ambiguidade do `screen_id = 31`
+
+O valor `0x003C7CF4 == 31` ocorre no Menu Principal, na Escalação Pré-Partida e em Partida Ativa. Para impedir que uma reexecução na tela de escalação envie `Círculo` (iniciando a partida), a função `run_prepare` passou a combinar três sinais independentes:
+
+| Estado | `0x003C7CF4` (`screen_id`) | `0x003CA3F8` (`stats_ptr`) | `0x005715C3` (`committed_subs`) | Ação permitida |
+| --- | --- | --- | --- | --- |
+| **Menu Principal** | `31` | `0` | `0` | Avança com `Círculo` para `Seleção de Modo` (`2`) |
+| **Escalação Pré-Partida** | `31` | `0` | `>= 3` (`3..6`) | **ABORTA imediatamente** sem enviar teclas (`is_pre_match_formation`) |
+| **Partida Ativa** | `31` | `!= 0` (`0x00C80250`) | `>= 3` | **ABORTA imediatamente** sem enviar teclas (`in_match`) |
+
+### 5.2 Verificações de foco, `SendInput` e cursores entre comandos críticos
+
+- **Confirmação de foco (`Win32InputDriver.ensure_focus`):** Após elevar a janela (`SetWindowPos` `TOPMOST`/`NOTOPMOST` + `SetForegroundWindow`), valida `GetForegroundWindow() == hwnd` antes e durante cada par `KEY_DOWN`/`KEY_UP`. Caso falhe, lança `FocusError` e aborta.
+- **Retorno do `SendInput`:** Verifica `sent == 1` em cada evento Win32; se `sent != 1`, lança `InputError` com `GetLastError()` e aborta.
+- **Verificação de estado entre comandos:**
+  - `assert_safe_to_continue` valida `vm_status == 0`, `in_match == False`, `not is_pre_match_formation` e `screen_id == expected_screen` antes de cada transição crítica.
+  - Em `Menu de Configuração` (`screen_id == 16`), lê `0x008AE060` (`rules_row`) e exige `rules_row == 7` antes de ajustar substituições, `rules_row == 9` antes de ajustar duração e `rules_row == 0` antes do `Círculo` final.
+
+### 5.3 Coexistência de bindings de teclado com controles dos jogadores (`MultiKey`)
+
+Validou-se no `PCSX2 v2.8.2` (que utiliza `SimpleIni` com `a_bMultiKey = true`) que chaves duplicadas em `[Pad1]` e `[Pad2]` do `PCSX2.ini` funcionam simultaneamente sem conflito e sem avisos no `emulog.txt`:
+
+```ini
+[Pad1]
+Up = SDL-0/DPadUp
+Up = Keyboard/W
+Circle = SDL-0/FaceEast
+Circle = Keyboard/X
+Cross = SDL-0/FaceSouth
+Cross = Keyboard/Z
+```
+
+Assim, o participante continua usando seu controle `SDL-0` / `SDL-1` (físico ou via Parsec) normalmente, enquanto o driver `SendInput` opera pelo teclado sem sobrescrever nem desconectar os controles dos jogadores.
+
+### 5.4 Suíte de testes automatizados (`scripts/test_prepare_match.py`) e revalidação real
+
+- **Testes simulados (`py -3 scripts\test_prepare_match.py`):** **6/6 passaram**:
+  1. `test_1_abort_when_started_at_pre_match_formation` (0 teclas enviadas)
+  2. `test_2_abort_on_focus_loss` (`FocusError`)
+  3. `test_3_abort_on_lost_button_sendinput_zero` (`InputError`)
+  4. `test_4_abort_on_unexpected_screen_transition` (`UnexpectedStateError`)
+  5. `test_5_abort_on_timeout` (`TimeoutError`)
+  6. `test_6_abort_when_active_match_detected` (`UnexpectedStateError`, 0 teclas enviadas)
+- **Testes reais no `PCSX2 v2.8.2` (com bindings duplos `SDL-0 + Keyboard`):**
+  - Preparação completa `Bayern de Munique` (`114`) x `Atlético Mineiro` (`86`), `15 min.`, `5` substituições → `PREPARED_PRE_MATCH`, parado na escalação.
+  - **Reexecução imediata na tela de escalação:** abortou instantaneamente com `UnexpectedStateError: Abortado: jogo já está na tela de escalação pré-partida (nunca envia confirmação de início)` e permaneceu na tela de escalação sem iniciar a partida.
+  - `POST /prepare` em `src/server.js` permanece retornando HTTP `501`.
