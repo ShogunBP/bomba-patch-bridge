@@ -75,7 +75,7 @@ class InputDriver(Protocol):
 
 # --- Implementações reais Win32 + PINE ---
 
-user32 = ctypes.WinDLL("user32", use_last_error=True)
+user32 = ctypes.WinDLL("user32", use_last_error=True) if sys.platform == "win32" else None
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
 MAPVK_VK_TO_VSC = 0
@@ -211,6 +211,7 @@ class TcpPineClient:
             "serial": serial,
             "crc": crc,
             "screen_id": screen_id,
+            "stats_ptr": stats_ptr,
             "in_match": 0x00100000 <= stats_ptr < 0x02000000,
             "home_id": home_id,
             "away_id": away_id,
