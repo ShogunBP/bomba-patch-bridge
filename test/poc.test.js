@@ -21,10 +21,13 @@ test('validation never starts Python',async t=>{
 test('reject stale fixture, foreign origin and parallel preparation',async t=>{
   let release,start;
   const started=new Promise(resolve=>{start=resolve});
-  const post=await setup(t,true,async(_,spec)=>{
+  const post=await setup(t,true,async(_,request,options)=>{
     start();
     await new Promise(resolve=>{release=resolve});
-    return {screen:31,home:spec.home.id,away:spec.away.id,substitutions:5};
+    assert.equal(options.panel,true);
+    assert.equal(request.slot,8);
+    return {ok:true,result:{screen_id:31,home_id:191,away_id:179,committed_subs:5,
+      committed_duration_code:2,auto_kickoff:false,in_match:false,slot:8,elapsed_ms:1250}};
   });
   assert.equal((await post({},'http://other')).status,403);
   assert.equal((await post({sides:[]})).status,409);
@@ -32,5 +35,5 @@ test('reject stale fixture, foreign origin and parallel preparation',async t=>{
   await started;
   assert.equal((await post()).status,409);
   release();
-  assert.deepEqual(await (await first).json(),{executed:true});
+  assert.deepEqual(await (await first).json(),{executed:true,minutes:15,substitutions:5,elapsedMs:1250});
 });

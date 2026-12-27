@@ -29,7 +29,7 @@ img,.logo{display:block;object-fit:contain;height:26px;width:26px;flex:none}.log
 <div class="grid"><aside><div class="row pad"><h2>Confrontos</h2><select id="phase" aria-label="Fase"><option value="1">1ª fase</option><option value="oitavas">Oitavas</option><option value="quartas">Quartas</option><option value="semis">Semifinais</option><option value="3">Final</option></select></div><div id="games"></div></aside>
 <section><p id="empty">Consultando o placar…</p><div id="detail" hidden><div class="hero" id="hero"></div>
 <div class="pad"><div class="row"><h2>Regras da partida</h2><button class="pink" id="reset"></button></div><div id="rules"></div>
-<p id="note">Uniformes herdados do Slot 8. Confira as cores na escalação.<br>A duração é verificada no menu de configuração.</p></div>
+<p id="note">Uniformes herdados do Slot 8. Confira as cores na escalação.<br>Duração e substituições são conferidas ao abrir a escalação.</p></div>
 <div class="bottom"><p role="status" id="msg"></p><button class="primary" id="prepare"></button></div></div></section></div>
 <footer><span>Bridge · PoC do Slot 8</span><span>O início da partida é manual.</span></footer></main>
 <dialog id="dialog"><h2>Regras do campeonato</h2><p>Os jogos com ajustes individuais mantêm suas regras. As preferências ficam neste navegador.</p><div id="editor"></div><div class="row"><button id="cancel">Cancelar</button><button id="save">Salvar padrão</button></div></dialog>
@@ -81,7 +81,7 @@ function render(){
 }
 function drawRules(){
  $('reset').disabled=!settings.custom[key(game)];$('reset').textContent=$('reset').disabled?'Padrão do campeonato':'Usar padrão';
- fields($('rules'),rules(),v=>{settings.custom[key(game)]=v;persist();drawRules()});
+ fields($('rules'),rules(),v=>{settings.custom[key(game)]=v;persist();drawRules();updateButton()});
 }
 function updateButton(){
  const reason=game.ended?'Jogo encerrado.':all.some(m=>m.started&&!m.ended)?'Já existe um jogo em andamento.':
@@ -108,22 +108,22 @@ async function refresh(){
  finally{busy=false;$('refresh').disabled=false}
 }
 $('refresh').onclick=refresh;$('phase').onchange=render;
-$('reset').onclick=()=>{if(!busy){delete settings.custom[key(game)];persist();drawRules()}};
+$('reset').onclick=()=>{if(!busy){delete settings.custom[key(game)];persist();drawRules();updateButton()}};
 function editor(v){draft=v;fields($('editor'),draft,editor)}
 $('defaults').onclick=()=>{editor(settings.base);$('dialog').showModal()};
 $('cancel').onclick=()=>$('dialog').close();
-$('save').onclick=()=>{settings.base=draft;persist();$('dialog').close();if(game)drawRules()};
+$('save').onclick=()=>{settings.base=draft;persist();$('dialog').close();if(game){drawRules();updateButton()}};
 $('prepare').onclick=async()=>{
  if(busy)return;
  const [durationMinutes,substitutions]=rules();
  if(mode.live&&!confirm('Carregar o Slot 8 e substituir o estado atual?\n'+game.home.team+' × '+game.away.team+' · '+durationMinutes+' min · '+substitutions+' substituições'))return;
- busy=true;document.querySelector('main').inert=true;
+ busy=true;document.querySelector('main').inert=true;$('refresh').disabled=true;
  $('msg').textContent=mode.live?'Preparando a escalação…':'Conferindo dados…';
  try{
   const r=await api('prepare',{method:'POST',headers:{'Content-Type':'application/json','X-Bridge':'poc'},body:JSON.stringify({live:mode.live,key:game.key,sides:sides(game),durationMinutes,substitutions})});
-  $('msg').textContent=r.executed?'Escalação confirmada. Confira os uniformes antes de iniciar.':'Times e regras válidos. Nenhum comando enviado.';
+  $('msg').textContent=r.executed?'Escalação confirmada · '+r.minutes+' min · '+r.substitutions+' substituições · '+(r.elapsedMs/1000).toFixed(2)+' s. Confira os uniformes.':'Times e regras válidos. Nenhum comando enviado.';
  }catch(e){$('msg').textContent=e.message}
- finally{busy=false;document.querySelector('main').inert=false;if(mode.live){mode.ready=false;$('status').textContent='Atualize para verificar';$('status').className='';$('prepare').disabled=true}}
+ finally{busy=false;document.querySelector('main').inert=false;$('refresh').disabled=false;if(mode.live){mode.ready=false;$('status').textContent='Atualize para verificar';$('status').className='';$('prepare').disabled=true}}
 };
 refresh();
 </script></html>
