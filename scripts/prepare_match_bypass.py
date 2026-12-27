@@ -364,7 +364,7 @@ def run_bypass_prepare(
         if st_before["in_match"]:
             raise ActiveMatchError("Abortado: partida ativa em andamento; template não será carregado")
 
-        if panel and (st_before["screen_id"] != 31 or st_before["committed_subs"] != 0):
+        if panel and (st_before["screen_id"] not in (0, 31) or st_before["committed_subs"] != 0):
             raise VerificationError("Volte ao menu principal. A sessão atual foi preservada.")
 
         # 3. Carrega o save state template (Menu de Configuração, screen_id=16, rules_row=0)
@@ -500,7 +500,7 @@ def main() -> int:
             if (st["vm_status"] != 0 or not st["emulator_version"].startswith(EXPECTED_EMULATOR_PREFIX)
                     or st["serial"] != EXPECTED_SERIAL or st["crc"] != EXPECTED_CRC):
                 raise TemplateError("Confira o jogo, a versão e a execução da VM.")
-            if st["screen_id"] != 31 or st["committed_subs"] != 0:
+            if st["screen_id"] not in (0, 31) or st["committed_subs"] != 0:
                 raise VerificationError("Volte ao menu principal antes de preparar.")
             print(json.dumps({"ready": True}))
             return 0

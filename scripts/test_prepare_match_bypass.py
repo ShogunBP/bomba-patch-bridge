@@ -114,6 +114,28 @@ class BypassSafetyTests(unittest.TestCase):
                                   sstates_dir=None, lock_path=self.lock_path)
         self.assertEqual(pine.loaded_slots, [])
 
+    def test_panel_accepts_main_menu_screen_zero(self):
+        pine = FakePineBypass([
+            make_state(screen_id=0, committed_subs=0),
+            make_state(screen_id=16, rules_row=0),
+            make_state(screen_id=16, home_id=191, away_id=179, home_kit=0, away_kit=1, cfg_dur=2, cfg_subs=5),
+            make_state(screen_id=31, home_id=191, away_id=179, committed_dur=2, committed_subs=5),
+        ])
+        driver = FakeConfirm()
+        res = bp.run_bypass_prepare(
+            SAMPLE_SPEC, pine, driver, panel=True, sstates_dir=None,
+            lock_path=self.lock_path, load_settle_s=0, poll_s=0.01,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(driver.count, 1)
+
+    def test_panel_rejects_mode_select_screen(self):
+        pine = FakePineBypass(make_state(screen_id=2, committed_subs=0))
+        with self.assertRaises(bp.VerificationError):
+            bp.run_bypass_prepare(SAMPLE_SPEC, pine, FakeConfirm(), panel=True,
+                                  sstates_dir=None, lock_path=self.lock_path)
+        self.assertEqual(pine.loaded_slots, [])
+
     def test_panel_rejects_wrong_fixture_template(self):
         pine = FakePineBypass([make_state(screen_id=31), make_state(home_id=191)])
         with self.assertRaises(bp.TemplateError):
