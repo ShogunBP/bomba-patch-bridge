@@ -4,5 +4,5 @@
   "private": true,
   "description": "Bridge between PCSX2 and the OBS tournament bracket.",
   "engines": { "node": ">=20" },
-  "scripts": { "start": "node src/server.js", "test": "node --test" }
+  "scripts": { "start": "node src/server.js", "poc": "node src/poc.js", "test": "node --test" }
 }

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Copa Bomba Patch · Bridge</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color-scheme:dark;background:#0b0d11;color:#f3f4f6;font:16px system-ui,sans-serif;--line:#30343f;--red:#f32e55}
+header,.row,button,.team,footer{display:flex;align-items:center;gap:12px}
+header,.row,footer{justify-content:space-between;flex-wrap:wrap}
+header{background:#14171e;border-bottom:1px solid var(--line);padding:18px max(4%,(100% - 1200px)/2)}
+b{letter-spacing:-.4px}header b{font-size:19px}header b:before{content:"";display:inline-block;background:var(--red);width:6px;height:19px;transform:skew(-15deg);margin-right:10px;vertical-align:-2px}
+button,select{border-radius:9px;background:#222631;border:1px solid #383d49;color:#f6f7fa;padding:11px 14px;font:600 14px system-ui;cursor:pointer;justify-content:center}
+button:hover:not(:disabled){filter:brightness(1.25)}button:disabled{opacity:.48;cursor:default}
+main{width:92%;max-width:1200px;margin:30px auto}h1,h2,p{margin:0}h1{letter-spacing:-1.3px;font-size:32px}h2{font-size:18px}small,footer,p{font-size:14px;color:#b1b8c7}
+.grid{display:grid;grid-template-columns:32% 1fr;gap:20px;align-items:start;margin:23px 0}
+aside,section,dialog{background:#161920;border:1px solid var(--line);border-radius:15px;overflow:hidden}
+.pad,dialog{padding:22px}#games{max-height:560px;overflow:auto}
+.match{width:100%;justify-content:flex-start;text-align:left;background:none;border-radius:0;border-color:transparent;border-top-color:var(--line);padding:15px 18px}
+.match small{font:14px monospace}.match div{min-width:0}.team{overflow-wrap:anywhere}.team+.team{margin-top:8px}
+img,.logo{display:block;object-fit:contain;height:26px;width:26px;flex:none}.logo{display:grid;place-items:center;background:#ffffff14;border-radius:50%;font-size:12px}
+.selected{background:#361e29;border-color:var(--red);color:#ff8397}.match.selected{box-shadow:inset 3px 0 var(--red);color:white}
+.hero{display:grid;grid-template-columns:1fr 44px 1fr;align-items:center;text-align:center;padding:26px 10px;background:repeating-linear-gradient(118deg,transparent 0 30px,#ffffff06 31px 45px),linear-gradient(108deg,var(--a),#171c26 47%,#171c26 53%,var(--b))}
+.hero .logo,.hero img{width:96px;height:96px;margin:14px auto;filter:drop-shadow(0 6px 7px #0006);font-size:32px}.hero b{display:block;font-size:21px;overflow-wrap:anywhere}.hero small{font-weight:bold;letter-spacing:1px;color:#e4e8ef;font-size:13px}.hero p{color:#e7e9ee;margin-top:6px;overflow-wrap:anywhere}.hero i{font:bold italic 26px Arial}
+.line{display:grid;align-items:center;grid-template-columns:39% 1fr;gap:8px;margin-top:18px}.segments{display:flex;gap:6px}.segments button{padding:10px 2px;flex:1}.pink{color:#ff738b;border:none;background:none;padding:4px}.primary{background:#e71c47;border-color:#ff4368;font-size:16px;padding:15px;width:100%}
+.bottom{border-top:1px solid var(--line);padding:20px 22px;background:#13161c}
+#note{margin-top:18px;line-height:1.6}#msg{margin-bottom:12px;overflow-wrap:anywhere}#mode{font-size:14px;color:#ffcf80}#status{font-size:14px;max-width:480px}.ok{color:#6be6b2}dialog{width:min(440px,94%);color:inherit}dialog::backdrop{background:#000a}dialog p{margin:16px 0;line-height:1.6}dialog .line{grid-template-columns:1fr}dialog .row{margin-top:24px}#empty{padding:36px;line-height:1.6}#empty:empty{display:none}[hidden]{display:none!important}
+@media(max-width:900px){.grid{grid-template-columns:1fr}#games{display:flex;overflow:auto}.match{min-width:240px}.line{grid-template-columns:1fr}.pad{padding:16px}.hero b{font-size:17px}.hero img,.hero .logo{height:72px;width:72px}h1{font-size:26px}}
+</style>
+<header><b>Copa Bomba Patch</b><div class="row"><strong id="mode"></strong><span id="status"></span><button id="refresh">Atualizar</button></div></header>
+<main><div class="row"><h1>Preparar partida</h1><button id="defaults">Regras do campeonato</button></div>
+<div class="grid"><aside><div class="row pad"><h2>Confrontos</h2><select id="phase" aria-label="Fase"><option value="1">1ª fase</option><option value="oitavas">Oitavas</option><option value="quartas">Quartas</option><option value="semis">Semifinais</option><option value="3">Final</option></select></div><div id="games"></div></aside>
+<section><p id="empty">Consultando o placar…</p><div id="detail" hidden><div class="hero" id="hero"></div>
+<div class="pad"><div class="row"><h2>Regras da partida</h2><button class="pink" id="reset"></button></div><div id="rules"></div><div id="kits"></div>
+<p id="note">Uniformes aplicados independentemente via PINE (0x003C9CE4/0x003C9CE5). Confira visualmente em campo em caso de cores semelhantes.<br>Duração e substituições são conferidas ao abrir a escalação.</p></div>
+<div class="bottom"><p role="status" id="msg"></p><button class="primary" id="prepare"></button></div></div></section></div>
+<footer><span>Bridge · PoC do Slot 8</span><span>O início da partida é manual.</span></footer></main>
+<dialog id="dialog"><h2>Regras do campeonato</h2><p>Os jogos com ajustes individuais mantêm suas regras. As preferências ficam neste navegador.</p><div id="editor"></div><div class="row"><button id="cancel">Cancelar</button><button id="save">Salvar padrão</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,txt,cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e};
+const palette={191:'#103d89',179:'#534b74',114:'#931831',86:'#434752',195:'#535869',89:'#90152c',95:'#126449',71:'#16449f',169:'#663556'};
+let all=[],game,mode={},busy=false,draft,settings={base:[10,3],custom:{},kits:{}};
+try{const saved=JSON.parse(localStorage.getItem('bp.rules.v1'));if(saved)settings={base:saved.base||[10,3],custom:saved.custom||{},kits:saved.kits||{}}}catch{}
+function persist(){try{localStorage.setItem('bp.rules.v1',JSON.stringify(settings))}catch{}}
+const sides=m=>[m.home.team,m.home.player,m.away.team,m.away.player];
+const key=m=>JSON.stringify([m.key,...sides(m)]);
+const rules=()=>settings.custom[key(game)]||settings.base;
+const kits=()=>settings.kits[key(game)]||[0,0];
+function logo(t){
+ const fallback=el('span',t.team.slice(0,2).toUpperCase(),'logo');
+ if(!t.logo)return fallback;
+ const img=new Image();img.alt='';img.onerror=()=>img.replaceWith(fallback);img.src=t.logo;return img;
+}
+function fields(target,values,change){
+ target.replaceChildren();
+ [[5,10,15,20,25,30],[3,4,5,6]].forEach((arr,i)=>{
+  const line=el('div','','line'),opts=el('div','','segments');
+  line.append(el('span',i?'Limite de substituições':'Duração (min)'),opts);
+  for(const n of arr){
+   const b=el('button',n,n===values[i]?'selected':'');b.setAttribute('aria-pressed',String(n===values[i]));
+   b.onclick=()=>{if(!busy){const copy=[...values];copy[i]=n;change(copy)}};opts.append(b);
+  }
+  target.append(line);
+ });
+}
+function render(){
+ const games=all.filter(m=>m.complete&&String(m.round||m.phase)===$('phase').value);
+ if(!games.includes(game))game=games.find(m=>!m.started&&!m.ended)||games[0];
+ $('detail').hidden=!game;$('games').replaceChildren();$('empty').textContent=game?'':'Nenhum confronto definido nesta fase.';
+ for(const m of games){
+  const btn=el('button','',m===game?'match selected':'match'),wrap=el('div','');
+  btn.append(el('small',String(m.id).padStart(2,'0')),wrap);
+  for(const t of [m.home,m.away]){let row=el('div','','team');row.append(logo(t),el('span',t.team));wrap.append(row)}
+  if(m.ended||m.started)wrap.append(el('small',m.ended?'Encerrado':'Em jogo'));
+  btn.onclick=()=>{if(!busy){const pos=$('games').scrollLeft;game=m;render();$('games').scrollLeft=pos}};$('games').append(btn);
+ }
+ if(!game)return;
+ const hero=$('hero');hero.replaceChildren();
+ [game.home,game.away].forEach((t,i)=>{
+  hero.style.setProperty(i?'--b':'--a',palette[t.id]||(i?'#643047':'#243e6e'));
+  const box=el('div','');box.append(el('small',i?'P2 · FORA':'P1 · CASA'),logo(t),el('b',t.team),el('p',t.player));if(i)hero.append(el('i','VS'));hero.append(box);
+ });
+ drawRules();updateButton();
+}
+function drawRules(){
+ $('reset').disabled=!settings.custom[key(game)];$('reset').textContent=$('reset').disabled?'Padrão do campeonato':'Usar padrão';
+ fields($('rules'),rules(),v=>{settings.custom[key(game)]=v;persist();drawRules();updateButton()});
+ const k=kits(),kt=$('kits');kt.replaceChildren();
+ ['Uniforme P1 (Casa)','Uniforme P2 (Fora)'].forEach((label,i)=>{
+  const line=el('div','','line'),opts=el('div','','segments');
+  line.append(el('span',label),opts);
+  ['Titular','Reserva'].forEach((name,val)=>{
+   const b=el('button',name,k[i]===val?'selected':'');b.setAttribute('aria-pressed',String(k[i]===val));
+   b.onclick=()=>{if(!busy){const copy=[...k];copy[i]=val;settings.kits[key(game)]=copy;persist();drawRules()}};opts.append(b);
+  });
+  kt.append(line);
+ });
+}
+function updateButton(){
+ const reason=game.ended?'Jogo encerrado.':all.some(m=>m.started&&!m.ended)?'Já existe um jogo em andamento.':
+ !game.home.id||!game.away.id?'Time sem mapeamento no Bridge.':mode.busy?'Preparação em andamento.':mode.error||'';
+ $('msg').textContent=reason|| (mode.live?'O Slot 8 substituirá o estado atual do emulador.':'Somente validação. Nenhuma alteração no PCSX2.');
+ $('prepare').disabled=busy||!!reason||!!(mode.live&&!mode.ready);
+ $('prepare').textContent=mode.live?'Preparar no PCSX2':'Validar confronto';
+}
+async function api(path,opts){
+ const res=await fetch('/poc/'+path,opts),data=await res.json();
+ if(!res.ok)throw Error(data.error||'Erro ao consultar o Bridge.');return data;
+}
+async function refresh(){
+ if(busy)return;
+ busy=true;$('refresh').disabled=true;$('detail').hidden=true;$('empty').textContent='Consultando o Bridge…';
+ const selected=game?.key;
+ try{
+  mode=await api('status');$('mode').textContent=mode.live?'PoC · Execução real':'PoC · Validação';
+  $('status').textContent=mode.live?(mode.ready?'PCSX2 pronto':'PCSX2 indisponível'):'Sem escrita';
+  $('status').className=mode.ready?'ok':'';
+  all=(await api('games')).matches;game=all.find(m=>m.key===selected);
+  busy=false;render();
+ }catch(e){all=[];game=null;$('games').replaceChildren();$('empty').textContent=e.message}
+ finally{busy=false;$('refresh').disabled=false}
+}
+$('refresh').onclick=refresh;$('phase').onchange=render;
+$('reset').onclick=()=>{if(!busy){delete settings.custom[key(game)];persist();drawRules();updateButton()}};
+function editor(v){draft=v;fields($('editor'),draft,editor)}
+$('defaults').onclick=()=>{editor(settings.base);$('dialog').showModal()};
+$('cancel').onclick=()=>$('dialog').close();
+$('save').onclick=()=>{settings.base=draft;persist();$('dialog').close();if(game){drawRules();updateButton()}};
+$('prepare').onclick=async()=>{
+ if(busy)return;
+ const [durationMinutes,substitutions]=rules(),[homeKit,awayKit]=kits();
+ const kitLabel=v=>v?'Reserva':'Titular';
+ if(mode.live&&!confirm('Carregar o Slot 8 e substituir o estado atual?\n'+game.home.team+' ('+kitLabel(homeKit)+') × '+game.away.team+' ('+kitLabel(awayKit)+') · '+durationMinutes+' min · '+substitutions+' substituições'))return;
+ busy=true;document.querySelector('main').inert=true;$('refresh').disabled=true;
+ $('msg').textContent=mode.live?'Preparando a escalação…':'Conferindo dados…';
+ try{
+  const r=await api('prepare',{method:'POST',headers:{'Content-Type':'application/json','X-Bridge':'poc'},body:JSON.stringify({live:mode.live,key:game.key,sides:sides(game),durationMinutes,substitutions,homeKit,awayKit})});
+  $('msg').textContent=r.executed?'Escalação confirmada · '+r.minutes+' min · '+r.substitutions+' substituições · P1 '+kitLabel(r.homeKit)+' / P2 '+kitLabel(r.awayKit)+' · '+(r.elapsedMs/1000).toFixed(2)+' s.':'Times e regras válidos. Nenhum comando enviado.';
+ }catch(e){$('msg').textContent=e.message}
+ finally{busy=false;document.querySelector('main').inert=false;$('refresh').disabled=false;if(mode.live){mode.ready=false;$('status').textContent='Atualize para verificar';$('status').className='';$('prepare').disabled=true}}
+};
+refresh();
+</script></html>

@@ -107,6 +107,7 @@ async function executeBypassPrepare(matches, request, options = {}) {
     '--port', String(port),
   ];
 
+  if (options.panel) args.push('--panel');
   inFlight = true;
   try {
     const { stdout } = await runner(pythonBin, args, { timeout: timeoutMs });

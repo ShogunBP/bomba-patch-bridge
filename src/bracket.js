@@ -7,7 +7,7 @@ function listMatches(state) {
   function entry(match, phase, round, id) {
     const a = phase === 2 ? match.top : match.left;
     const b = phase === 2 ? match.bottom : match.right;
-    const side = value => ({ team: String(value?.team ?? '').trim(), player: String(value?.player ?? '').trim() });
+    const side = value => ({ ...(value?.logo ? { logo: value.logo } : {}), team: String(value?.team ?? '').trim(), player: String(value?.player ?? '').trim() });
     const home = side(a), away = side(b);
     return {
       key: phase === 2 ? `2:${round}:${id}` : `${phase}:${id}`,
