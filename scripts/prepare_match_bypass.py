@@ -28,9 +28,14 @@ import time
 from typing import Iterator, Protocol
 
 # Endereços EE validados para Bomba Patch 2009 8.4 (SLPM-66374 / CRC 5B8DB9A9)
-ADDR_SCREEN_ID = 0x003C7CF4        # uint32: 16=Regras, 30=Uniforme, 31=Main/Escalação/Partida
+ADDR_MENU_CTX = 0x003C7CE8         # uint32: 1=Menu Principal/Boot, 2=Seleção de Modo
+ADDR_SCREEN_ID = 0x003C7CF4        # uint32: 255=Boot/Intro, 0=Menu Principal, 16=Regras, 30=Uniforme, 31=Escalação/Partida
+ADDR_HOME_KIT_MASK = 0x003C9CE4    # uint8: 0x00=1º uniforme (titular), 0x3F=2º uniforme (reserva; vira 0x07 em screen=31)
+ADDR_AWAY_KIT_MASK = 0x003C9CE5    # uint8: 0x00=1º uniforme (titular), 0x3F=2º uniforme (reserva; vira 0x07 em screen=31)
 ADDR_HOME_KIT = 0x003CA11C         # uint8: 0=1º uniforme (titular), 1=2º uniforme (reserva)
 ADDR_AWAY_KIT = 0x003CA11D         # uint8: 0=1º uniforme (titular), 1=2º uniforme (reserva)
+KIT_MASK_HOME = 0x00
+KIT_MASK_AWAY = 0x3F
 ADDR_STATS_PTR = 0x003CA3F8        # uint32: != 0 apenas em partida ativa
 ADDR_HOME_ID = 0x005715B0          # uint16
 ADDR_AWAY_ID = 0x005715B2          # uint16
@@ -177,10 +182,13 @@ class TcpPineBypassClient:
     def query(self) -> dict:
         body = (
             bytes([OP_STATUS, OP_VERSION, OP_ID, OP_UUID])
+            + struct.pack("<BI", OP_READ32, ADDR_MENU_CTX)
             + struct.pack("<BI", OP_READ32, ADDR_SCREEN_ID)
             + struct.pack("<BI", OP_READ32, ADDR_STATS_PTR)
             + struct.pack("<BI", OP_READ16, ADDR_HOME_ID)
             + struct.pack("<BI", OP_READ16, ADDR_AWAY_ID)
+            + struct.pack("<BI", OP_READ8, ADDR_HOME_KIT_MASK)
+            + struct.pack("<BI", OP_READ8, ADDR_AWAY_KIT_MASK)
             + struct.pack("<BI", OP_READ8, ADDR_HOME_KIT)
             + struct.pack("<BI", OP_READ8, ADDR_AWAY_KIT)
             + struct.pack("<BI", OP_READ8, ADDR_COMMITTED_DUR)
@@ -196,10 +204,13 @@ class TcpPineBypassClient:
         serial, off = _decode_str(p, off)
         crc, off = _decode_str(p, off)
         (
+            menu_ctx,
             screen_id,
             stats_ptr,
             home_id,
             away_id,
+            home_kit_mask,
+            away_kit_mask,
             home_kit,
             away_kit,
             committed_dur,
@@ -207,17 +218,20 @@ class TcpPineBypassClient:
             rules_row,
             cfg_subs,
             cfg_dur,
-        ) = struct.unpack_from("<IIHHBBBBBBB", p, off)
+        ) = struct.unpack_from("<IIIHHBBBBBBBBB", p, off)
 
         return {
             "vm_status": vm_status,
             "emulator_version": emu_ver,
             "serial": serial,
             "crc": crc.lower(),
+            "menu_ctx": menu_ctx,
             "screen_id": screen_id,
             "in_match": stats_ptr != 0,
             "home_id": home_id,
             "away_id": away_id,
+            "home_kit_mask": home_kit_mask,
+            "away_kit_mask": away_kit_mask,
             "home_kit": home_kit,
             "away_kit": away_kit,
             "committed_dur": committed_dur,
@@ -233,9 +247,13 @@ class TcpPineBypassClient:
     def write_match_config(
         self, home_id: int, away_id: int, home_kit: int, away_kit: int, dur_code: int, subs: int
     ) -> None:
+        home_mask = KIT_MASK_AWAY if home_kit == 1 else KIT_MASK_HOME
+        away_mask = KIT_MASK_AWAY if away_kit == 1 else KIT_MASK_HOME
         body = (
             struct.pack("<BIH", OP_WRITE16, ADDR_HOME_ID, home_id)
             + struct.pack("<BIH", OP_WRITE16, ADDR_AWAY_ID, away_id)
+            + struct.pack("<BIB", OP_WRITE8, ADDR_HOME_KIT_MASK, home_mask)
+            + struct.pack("<BIB", OP_WRITE8, ADDR_AWAY_KIT_MASK, away_mask)
             + struct.pack("<BIB", OP_WRITE8, ADDR_HOME_KIT, home_kit)
             + struct.pack("<BIB", OP_WRITE8, ADDR_AWAY_KIT, away_kit)
             + struct.pack("<BIB", OP_WRITE8, ADDR_CFG_DUR, dur_code)
@@ -364,7 +382,11 @@ def run_bypass_prepare(
         if st_before["in_match"]:
             raise ActiveMatchError("Abortado: partida ativa em andamento; template não será carregado")
 
-        if panel and (st_before["screen_id"] not in (0, 31) or st_before["committed_subs"] != 0):
+        if panel and (
+            st_before["committed_subs"] != 0
+            or (st_before["screen_id"] == 0 and st_before.get("menu_ctx", 1) != 1)
+            or st_before["screen_id"] not in (0, 31)
+        ):
             raise VerificationError("Volte ao menu principal. A sessão atual foi preservada.")
 
         # 3. Carrega o save state template (Menu de Configuração, screen_id=16, rules_row=0)
@@ -392,9 +414,8 @@ def run_bypass_prepare(
         dur_code = int(spec["durationCode"])
         subs = int(spec["substitutions"])
 
-        if panel:
-            # Os seletores da tela 30 não determinam os kits em campo.
-            home_kit, away_kit = st_tpl["home_kit"], st_tpl["away_kit"]
+        expected_home_mask = KIT_MASK_AWAY if home_kit == 1 else KIT_MASK_HOME
+        expected_away_mask = KIT_MASK_AWAY if away_kit == 1 else KIT_MASK_HOME
         pine.write_match_config(home_id, away_id, home_kit, away_kit, dur_code, subs)
 
         # 5. Releitura obrigatória dos valores escritos
@@ -408,6 +429,8 @@ def run_bypass_prepare(
         if (
             st_chk["home_id"] != home_id
             or st_chk["away_id"] != away_id
+            or st_chk.get("home_kit_mask", expected_home_mask) != expected_home_mask
+            or st_chk.get("away_kit_mask", expected_away_mask) != expected_away_mask
             or st_chk["home_kit"] != home_kit
             or st_chk["away_kit"] != away_kit
             or st_chk["cfg_dur"] != dur_code
@@ -416,6 +439,7 @@ def run_bypass_prepare(
             raise VerificationError(
                 f"Releitura pós-escrita divergiu: obtido="
                 f"(home={st_chk['home_id']}, away={st_chk['away_id']}, "
+                f"hmask={st_chk.get('home_kit_mask')}, amask={st_chk.get('away_kit_mask')}, "
                 f"hk={st_chk['home_kit']}, ak={st_chk['away_kit']}, "
                 f"dur={st_chk['cfg_dur']}, subs={st_chk['cfg_subs']})"
             )
@@ -500,7 +524,11 @@ def main() -> int:
             if (st["vm_status"] != 0 or not st["emulator_version"].startswith(EXPECTED_EMULATOR_PREFIX)
                     or st["serial"] != EXPECTED_SERIAL or st["crc"] != EXPECTED_CRC):
                 raise TemplateError("Confira o jogo, a versão e a execução da VM.")
-            if st["screen_id"] not in (0, 31) or st["committed_subs"] != 0:
+            if (
+                st["committed_subs"] != 0
+                or (st["screen_id"] == 0 and st.get("menu_ctx", 1) != 1)
+                or st["screen_id"] not in (0, 31)
+            ):
                 raise VerificationError("Volte ao menu principal antes de preparar.")
             print(json.dumps({"ready": True}))
             return 0

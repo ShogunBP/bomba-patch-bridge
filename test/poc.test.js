@@ -26,7 +26,9 @@ test('reject stale fixture, foreign origin and parallel preparation',async t=>{
     await new Promise(resolve=>{release=resolve});
     assert.equal(options.panel,true);
     assert.equal(request.slot,8);
-    return {ok:true,result:{screen_id:31,home_id:191,away_id:179,committed_subs:5,
+    assert.equal(request.homeKit,0);
+    assert.equal(request.awayKit,0);
+    return {ok:true,result:{screen_id:31,home_id:191,away_id:179,home_kit:0,away_kit:0,committed_subs:5,
       committed_duration_code:2,auto_kickoff:false,in_match:false,slot:8,elapsed_ms:1250}};
   });
   assert.equal((await post({},'http://other')).status,403);
@@ -35,5 +37,5 @@ test('reject stale fixture, foreign origin and parallel preparation',async t=>{
   await started;
   assert.equal((await post()).status,409);
   release();
-  assert.deepEqual(await (await first).json(),{executed:true,minutes:15,substitutions:5,elapsedMs:1250});
+  assert.deepEqual(await (await first).json(),{executed:true,minutes:15,substitutions:5,homeKit:0,awayKit:0,elapsedMs:1250});
 });

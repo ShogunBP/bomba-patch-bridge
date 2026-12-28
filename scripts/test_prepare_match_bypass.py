@@ -28,10 +28,13 @@ def make_state(**overrides) -> dict:
         "emulator_version": "PCSX2 v2.8.2",
         "serial": bp.EXPECTED_SERIAL,
         "crc": bp.EXPECTED_CRC,
+        "menu_ctx": 1,
         "screen_id": 16,
         "in_match": False,
         "home_id": 84,
         "away_id": 85,
+        "home_kit_mask": bp.KIT_MASK_HOME,
+        "away_kit_mask": bp.KIT_MASK_AWAY,
         "home_kit": 0,
         "away_kit": 1,
         "committed_dur": 0,
@@ -116,9 +119,13 @@ class BypassSafetyTests(unittest.TestCase):
 
     def test_panel_accepts_main_menu_screen_zero(self):
         pine = FakePineBypass([
-            make_state(screen_id=0, committed_subs=0),
+            make_state(screen_id=0, menu_ctx=1, committed_subs=0),
             make_state(screen_id=16, rules_row=0),
-            make_state(screen_id=16, home_id=191, away_id=179, home_kit=0, away_kit=1, cfg_dur=2, cfg_subs=5),
+            make_state(
+                screen_id=16, home_id=191, away_id=179,
+                home_kit_mask=bp.KIT_MASK_HOME, away_kit_mask=bp.KIT_MASK_AWAY,
+                home_kit=0, away_kit=1, cfg_dur=2, cfg_subs=5,
+            ),
             make_state(screen_id=31, home_id=191, away_id=179, committed_dur=2, committed_subs=5),
         ])
         driver = FakeConfirm()
@@ -129,8 +136,22 @@ class BypassSafetyTests(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertEqual(driver.count, 1)
 
+    def test_panel_rejects_ambiguous_screen_zero_wrong_ctx(self):
+        pine = FakePineBypass(make_state(screen_id=0, menu_ctx=2, committed_subs=0))
+        with self.assertRaises(bp.VerificationError):
+            bp.run_bypass_prepare(SAMPLE_SPEC, pine, FakeConfirm(), panel=True,
+                                  sstates_dir=None, lock_path=self.lock_path)
+        self.assertEqual(pine.loaded_slots, [])
+
+    def test_panel_rejects_boot_intro_screen(self):
+        pine = FakePineBypass(make_state(screen_id=255, menu_ctx=1, committed_subs=0))
+        with self.assertRaises(bp.VerificationError):
+            bp.run_bypass_prepare(SAMPLE_SPEC, pine, FakeConfirm(), panel=True,
+                                  sstates_dir=None, lock_path=self.lock_path)
+        self.assertEqual(pine.loaded_slots, [])
+
     def test_panel_rejects_mode_select_screen(self):
-        pine = FakePineBypass(make_state(screen_id=2, committed_subs=0))
+        pine = FakePineBypass(make_state(screen_id=2, menu_ctx=2, committed_subs=0))
         with self.assertRaises(bp.VerificationError):
             bp.run_bypass_prepare(SAMPLE_SPEC, pine, FakeConfirm(), panel=True,
                                   sstates_dir=None, lock_path=self.lock_path)
@@ -152,16 +173,42 @@ class BypassSafetyTests(unittest.TestCase):
                                   sstates_dir=None, lock_path=self.lock_path, load_settle_s=0)
         self.assertEqual(driver.count, 0)
 
-    def test_panel_retains_template_kits(self):
-        pine = FakePineBypass([make_state(screen_id=31), make_state(away_kit=0),
-                               make_state(home_id=191, away_id=179, cfg_dur=2, cfg_subs=5, away_kit=0),
-                               make_state(screen_id=31, home_id=191, away_id=179,
-                                          committed_dur=2, committed_subs=5)])
+    def test_panel_applies_independent_kits(self):
+        spec = {**SAMPLE_SPEC, "homeKit": 1, "awayKit": 0}
+        pine = FakePineBypass([
+            make_state(screen_id=0, menu_ctx=1),
+            make_state(home_kit_mask=bp.KIT_MASK_HOME, away_kit_mask=bp.KIT_MASK_AWAY, home_kit=0, away_kit=1),
+            make_state(
+                home_id=191, away_id=179, cfg_dur=2, cfg_subs=5,
+                home_kit_mask=bp.KIT_MASK_AWAY, away_kit_mask=bp.KIT_MASK_HOME,
+                home_kit=1, away_kit=0,
+            ),
+            make_state(screen_id=31, home_id=191, away_id=179, committed_dur=2, committed_subs=5),
+        ])
         driver = FakeConfirm()
-        bp.run_bypass_prepare(SAMPLE_SPEC, pine, driver, panel=True, sstates_dir=None,
-                              lock_path=self.lock_path, load_settle_s=0)
-        self.assertEqual(pine.writes, [(191, 179, 0, 0, 2, 5)])
+        res = bp.run_bypass_prepare(
+            spec, pine, driver, panel=True, sstates_dir=None,
+            lock_path=self.lock_path, load_settle_s=0,
+        )
+        self.assertEqual(pine.writes, [(191, 179, 1, 0, 2, 5)])
+        self.assertEqual(res["home_kit"], 1)
+        self.assertEqual(res["away_kit"], 0)
         self.assertEqual(driver.count, 1)
+
+    def test_fails_on_kit_mask_readback_mismatch(self):
+        pine = FakePineBypass([
+            make_state(screen_id=0, menu_ctx=1),
+            make_state(screen_id=16, rules_row=0),
+            make_state(
+                screen_id=16, home_id=191, away_id=179,
+                home_kit_mask=bp.KIT_MASK_HOME, away_kit_mask=bp.KIT_MASK_HOME,  # away mismatch
+                home_kit=0, away_kit=1, cfg_dur=2, cfg_subs=5,
+            ),
+        ])
+        driver = FakeConfirm()
+        with self.assertRaises(bp.VerificationError):
+            bp.run_bypass_prepare(SAMPLE_SPEC, pine, driver, sstates_dir=None, lock_path=self.lock_path, load_settle_s=0)
+        self.assertEqual(driver.count, 0)
 
     def test_blocks_during_active_match(self) -> None:
         pine = FakePineBypass(make_state(screen_id=31, in_match=True))

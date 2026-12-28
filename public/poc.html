@@ -28,8 +28,8 @@ img,.logo{display:block;object-fit:contain;height:26px;width:26px;flex:none}.log
 <main><div class="row"><h1>Preparar partida</h1><button id="defaults">Regras do campeonato</button></div>
 <div class="grid"><aside><div class="row pad"><h2>Confrontos</h2><select id="phase" aria-label="Fase"><option value="1">1ª fase</option><option value="oitavas">Oitavas</option><option value="quartas">Quartas</option><option value="semis">Semifinais</option><option value="3">Final</option></select></div><div id="games"></div></aside>
 <section><p id="empty">Consultando o placar…</p><div id="detail" hidden><div class="hero" id="hero"></div>
-<div class="pad"><div class="row"><h2>Regras da partida</h2><button class="pink" id="reset"></button></div><div id="rules"></div>
-<p id="note">Uniformes herdados do Slot 8. Confira as cores na escalação.<br>Duração e substituições são conferidas ao abrir a escalação.</p></div>
+<div class="pad"><div class="row"><h2>Regras da partida</h2><button class="pink" id="reset"></button></div><div id="rules"></div><div id="kits"></div>
+<p id="note">Uniformes aplicados independentemente via PINE (0x003C9CE4/0x003C9CE5). Confira visualmente em campo em caso de cores semelhantes.<br>Duração e substituições são conferidas ao abrir a escalação.</p></div>
 <div class="bottom"><p role="status" id="msg"></p><button class="primary" id="prepare"></button></div></div></section></div>
 <footer><span>Bridge · PoC do Slot 8</span><span>O início da partida é manual.</span></footer></main>
 <dialog id="dialog"><h2>Regras do campeonato</h2><p>Os jogos com ajustes individuais mantêm suas regras. As preferências ficam neste navegador.</p><div id="editor"></div><div class="row"><button id="cancel">Cancelar</button><button id="save">Salvar padrão</button></div></dialog>
@@ -37,12 +37,13 @@ img,.logo{display:block;object-fit:contain;height:26px;width:26px;flex:none}.log
 const $=id=>document.getElementById(id);
 const el=(tag,txt,cls='')=>{const e=document.createElement(tag);e.textContent=txt;e.className=cls;return e};
 const palette={191:'#103d89',179:'#534b74',114:'#931831',86:'#434752',195:'#535869',89:'#90152c',95:'#126449',71:'#16449f',169:'#663556'};
-let all=[],game,mode={},busy=false,draft,settings={base:[10,3],custom:{}};
-try{settings=JSON.parse(localStorage.getItem('bp.rules.v1'))||settings}catch{}
+let all=[],game,mode={},busy=false,draft,settings={base:[10,3],custom:{},kits:{}};
+try{const saved=JSON.parse(localStorage.getItem('bp.rules.v1'));if(saved)settings={base:saved.base||[10,3],custom:saved.custom||{},kits:saved.kits||{}}}catch{}
 function persist(){try{localStorage.setItem('bp.rules.v1',JSON.stringify(settings))}catch{}}
 const sides=m=>[m.home.team,m.home.player,m.away.team,m.away.player];
 const key=m=>JSON.stringify([m.key,...sides(m)]);
 const rules=()=>settings.custom[key(game)]||settings.base;
+const kits=()=>settings.kits[key(game)]||[0,0];
 function logo(t){
  const fallback=el('span',t.team.slice(0,2).toUpperCase(),'logo');
  if(!t.logo)return fallback;
@@ -82,6 +83,16 @@ function render(){
 function drawRules(){
  $('reset').disabled=!settings.custom[key(game)];$('reset').textContent=$('reset').disabled?'Padrão do campeonato':'Usar padrão';
  fields($('rules'),rules(),v=>{settings.custom[key(game)]=v;persist();drawRules();updateButton()});
+ const k=kits(),kt=$('kits');kt.replaceChildren();
+ ['Uniforme P1 (Casa)','Uniforme P2 (Fora)'].forEach((label,i)=>{
+  const line=el('div','','line'),opts=el('div','','segments');
+  line.append(el('span',label),opts);
+  ['Titular','Reserva'].forEach((name,val)=>{
+   const b=el('button',name,k[i]===val?'selected':'');b.setAttribute('aria-pressed',String(k[i]===val));
+   b.onclick=()=>{if(!busy){const copy=[...k];copy[i]=val;settings.kits[key(game)]=copy;persist();drawRules()}};opts.append(b);
+  });
+  kt.append(line);
+ });
 }
 function updateButton(){
  const reason=game.ended?'Jogo encerrado.':all.some(m=>m.started&&!m.ended)?'Já existe um jogo em andamento.':
@@ -115,13 +126,14 @@ $('cancel').onclick=()=>$('dialog').close();
 $('save').onclick=()=>{settings.base=draft;persist();$('dialog').close();if(game){drawRules();updateButton()}};
 $('prepare').onclick=async()=>{
  if(busy)return;
- const [durationMinutes,substitutions]=rules();
- if(mode.live&&!confirm('Carregar o Slot 8 e substituir o estado atual?\n'+game.home.team+' × '+game.away.team+' · '+durationMinutes+' min · '+substitutions+' substituições'))return;
+ const [durationMinutes,substitutions]=rules(),[homeKit,awayKit]=kits();
+ const kitLabel=v=>v?'Reserva':'Titular';
+ if(mode.live&&!confirm('Carregar o Slot 8 e substituir o estado atual?\n'+game.home.team+' ('+kitLabel(homeKit)+') × '+game.away.team+' ('+kitLabel(awayKit)+') · '+durationMinutes+' min · '+substitutions+' substituições'))return;
  busy=true;document.querySelector('main').inert=true;$('refresh').disabled=true;
  $('msg').textContent=mode.live?'Preparando a escalação…':'Conferindo dados…';
  try{
-  const r=await api('prepare',{method:'POST',headers:{'Content-Type':'application/json','X-Bridge':'poc'},body:JSON.stringify({live:mode.live,key:game.key,sides:sides(game),durationMinutes,substitutions})});
-  $('msg').textContent=r.executed?'Escalação confirmada · '+r.minutes+' min · '+r.substitutions+' substituições · '+(r.elapsedMs/1000).toFixed(2)+' s. Confira os uniformes.':'Times e regras válidos. Nenhum comando enviado.';
+  const r=await api('prepare',{method:'POST',headers:{'Content-Type':'application/json','X-Bridge':'poc'},body:JSON.stringify({live:mode.live,key:game.key,sides:sides(game),durationMinutes,substitutions,homeKit,awayKit})});
+  $('msg').textContent=r.executed?'Escalação confirmada · '+r.minutes+' min · '+r.substitutions+' substituições · P1 '+kitLabel(r.homeKit)+' / P2 '+kitLabel(r.awayKit)+' · '+(r.elapsedMs/1000).toFixed(2)+' s.':'Times e regras válidos. Nenhum comando enviado.';
  }catch(e){$('msg').textContent=e.message}
  finally{busy=false;document.querySelector('main').inert=false;$('refresh').disabled=false;if(mode.live){mode.ready=false;$('status').textContent='Atualize para verificar';$('status').className='';$('prepare').disabled=true}}
 };

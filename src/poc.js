@@ -63,7 +63,14 @@ function panel({live=false, run=executeBypassPrepare, bracketUrl='http://127.0.0
       const body=JSON.parse(raw);
       if(body.live!==live)return send(409,{error:'Modo alterado. Atualize o painel.'});
       const matches=await getMatches(bracketUrl,fetcher);
-      const request={key:body.key,durationMinutes:body.durationMinutes,substitutions:body.substitutions,slot:8};
+      const request={
+        key:body.key,
+        durationMinutes:body.durationMinutes,
+        substitutions:body.substitutions,
+        homeKit:body.homeKit??0,
+        awayKit:body.awayKit??0,
+        slot:8,
+      };
       const v=buildBypassSpec(matches,request);
       if(!v.ok)return send(v.status,{error:'Confira o confronto e as regras · '+v.code});
       const m=matches.find(x=>x.key===body.key);
@@ -76,10 +83,11 @@ function panel({live=false, run=executeBypassPrepare, bracketUrl='http://127.0.0
       if(!outcome.ok)return send(outcome.status,{error:outcome.code+' · '+(outcome.error||'Verifique o PCSX2.')});
       const r=outcome.result;
       if(r.screen_id!==31||r.home_id!==s.home.id||r.away_id!==s.away.id||
+         r.home_kit!==s.homeKit||r.away_kit!==s.awayKit||
          r.committed_subs!==s.substitutions||r.committed_duration_code!==s.durationCode||
          r.auto_kickoff!==false||r.in_match!==false||r.slot!==8)
         throw Error('Resultado não confirmado. Confira o emulador.');
-      return send(200,{executed:true,elapsedMs:r.elapsed_ms,minutes:s.durationMinutes,substitutions:s.substitutions});
+      return send(200,{executed:true,elapsedMs:r.elapsed_ms,minutes:s.durationMinutes,substitutions:s.substitutions,homeKit:s.homeKit,awayKit:s.awayKit});
     }catch(e){return send(502,{error:e.message});}
     finally{busy=false;}
   });
